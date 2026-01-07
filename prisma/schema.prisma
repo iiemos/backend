@@ -1,0 +1,116 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// 管理员表
+model Admin {
+  id              Int      @id @default(autoincrement())
+  username        String   @unique
+  password        String   // bcrypt加密
+  twoFactorSecret String?  // 谷歌验证器秘钥
+  lastLoginIp     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  auditLogs      AuditLog[]
+}
+
+// 社区表
+model Community {
+  id              Int      @id @default(autoincrement())
+  name            String   @unique // 社区名称
+  evmAddress     String   @unique // 钱包地址 (0x...)
+  status          Boolean  @default(true) // true: 启用, false: 禁用
+  memo            String?  // 备注
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // 关联
+  applications    SubsidyApplication[]
+  dailyStats      DailyStat[]
+}
+
+// 每日业绩统计表
+model DailyStat {
+  id              Int      @id @default(autoincrement())
+  communityId     Int
+  date            String   // 格式 YYYY-MM-DD
+  newPerformance  Decimal  @db.Decimal(18, 2) // 今日新增业绩
+  teamPerformance Decimal  @db.Decimal(18, 2) // 团队累计业绩
+  directCount     Int      // 直推社区数
+  
+  community       Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  
+  createdAt       DateTime @default(now())
+  
+  @@unique([communityId, date])
+  @@index([communityId])
+  @@index([date])
+}
+
+// 餐补申请表
+model SubsidyApplication {
+  id              Int      @id @default(autoincrement())
+  communityId     Int
+  applyDate       String   // 申请归属日期 YYYY-MM-DD
+  amount          Decimal  @db.Decimal(18, 2) // 申请金额 (USDT)
+  images          Json     // 图片URL数组 (最多3张)
+  description     String?  @db.VarChar(500)
+  
+  // 状态: 0=Pending(待审核), 1=Approved(通过), 2=Rejected(拒绝), 3=Disbursed(已发放)
+  status          Int      @default(0) 
+  
+  auditTime       DateTime?
+  auditBy         String?  // 审核管理员用户名
+  rejectReason    String?
+  
+  disburseTime    DateTime? // 发放时间
+  disburseBy      String?  // 发放管理员用户名
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  community       Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  
+  @@index([communityId])
+  @@index([applyDate])
+  @@index([status])
+}
+
+// 操作日志
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  adminId   Int?
+  action    String   // 例如: "AUDIT_APPROVE", "LOGIN", "UPDATE_COMMUNITY"
+  ip        String?
+  details   String?  // JSON string
+  createdAt DateTime @default(now())
+  
+  admin     Admin?   @relation(fields: [adminId], references: [id], onDelete: SetNull)
+  
+  @@index([adminId])
+  @@index([action])
+  @@index([createdAt])
+}
+
+// 签名Nonce表（防重放攻击）
+model SignatureNonce {
+  id        Int      @id @default(autoincrement())
+  address   String   // 钱包地址
+  nonce     String   @unique // 8位随机数
+  timestamp BigInt   // 时间戳
+  used      Boolean  @default(false) // 是否已使用
+  createdAt DateTime @default(now())
+  
+  @@index([address])
+  @@index([nonce])
+}
+
